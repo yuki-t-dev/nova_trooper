@@ -15,6 +15,7 @@ SF × スペランカー × 魔界村 風アクション  for Pyxel 2.x
   攻撃             X                 B / X   （マシンガンは押しっぱなしで連射）
   上撃ち           ↑ + X             上 + B   （歩きながらでもOK。はしごの前では昇る）
   下撃ち           空中で ↓ + X      空中で下 + B
+  武器切替         C                 Y   （特殊武器中はブラスターと特殊の切替）
   ※ マシンガンは向きを変えると、銃口が回りながら斜めにも弾をばらまく
   決定             Z / Enter         A / START
   ポーズ           Enter / P         START
@@ -1035,6 +1036,7 @@ class Input:
             "down":   [P.KEY_DOWN, P.GAMEPAD1_BUTTON_DPAD_DOWN],
             "jump":   [P.KEY_Z, P.GAMEPAD1_BUTTON_A],
             "fire":   [P.KEY_X, P.GAMEPAD1_BUTTON_B, P.GAMEPAD1_BUTTON_X],
+            "switch": [P.KEY_C, P.GAMEPAD1_BUTTON_Y],
             "ok":     [P.KEY_Z, P.KEY_RETURN, P.GAMEPAD1_BUTTON_A, P.GAMEPAD1_BUTTON_START],
             "pause":  [P.KEY_RETURN, P.KEY_P, P.GAMEPAD1_BUTTON_START],
             "reload": [P.KEY_F5],
@@ -1427,6 +1429,11 @@ class Item:
 
 
 # ============================================================
+def eff_weapon(p):
+    """現在発射する武器（alt=True ならブラスターに切り替え）"""
+    return "blaster" if (p.alt and p.weapon != "blaster") else p.weapon
+
+
 # プレイヤー
 # ============================================================
 class Player:
@@ -1446,6 +1453,7 @@ class Player:
         self.dead_t = 0
         self.hp = 2
         self.weapon = "blaster"
+        self.alt = False               # True: ブラスターで撃つ（特殊武器を保持中）
         self.invinc = 0
         self.shoot_cd = 0
         self.throw_t = 0
@@ -4051,6 +4059,7 @@ class App:
         self.smoke_src = [(x * TS + 4, y * TS) for x, y in self.sdef.get("smoke", [])]
         self.p = Player(*start)
         self.p.weapon = self.keep_weapon
+        self.p.alt = False
         self.p.hp = self.keep_hp
         self.boss_obj = next((e for e in self.enemies if e.boss), None)
         self.boss_bar = 0.0
@@ -4248,7 +4257,11 @@ class App:
         jump = self.jump_buf > 0
         if self.jump_buf > 0:
             self.jump_buf -= 1
-        wd = WEAPONS[p.weapon]
+        if self.inp.pressed("switch") and p.weapon != "blaster":
+            p.alt = not p.alt
+            sfx(5, 2)
+        eff = eff_weapon(p)
+        wd = WEAPONS[eff]
         fire_held = self.inp.held("fire")
         if self.fire_press:
             self.fire_press = False
@@ -4327,7 +4340,7 @@ class App:
             target = -90 if up else 0
         else:
             target = -90 if up else (90 if dn else 0)
-        step = AIM_SWEEP_STEP if p.weapon == "heavy" else 180
+        step = AIM_SWEEP_STEP if eff_weapon(p) == "heavy" else 180
         p.aim += clamp(target - p.aim, -step, step)
         p.aim_target = target
 
@@ -4467,7 +4480,7 @@ class App:
         p = self.p
         if p.shoot_cd > 0:
             return False
-        wd = WEAPONS[p.weapon]
+        wd = WEAPONS[eff_weapon(p)]
         power = p.hp >= 3
         limit = wd["max"] + (1 if power else 0)
         if sum(1 for s in self.shots if s.kind != "flame") >= limit:
@@ -4477,7 +4490,7 @@ class App:
         f = p.facing
         tx, ty = p.gun_tip()
         dmg = 2 if power else 1
-        k = p.weapon
+        k = eff_weapon(p)
         dx, dy = p.aim_dir()
         a = math.radians(p.aim)
         if k == "blaster":
@@ -4690,6 +4703,7 @@ class App:
             self.toast(L(*ITEM_MSG["power"]))
         elif kind in WEAPONS:
             p.weapon = self.keep_weapon = kind
+            p.alt = False
             self.toast(L("武器：", "WEAPON: ") + L(*WEAPONS[kind]["name"]))
 
     def roll_item(self):
@@ -5933,8 +5947,11 @@ class App:
                 1: (L("インナー", "INNER"), 8)}.get(max(1, p.hp), ("", 7))
         txt(114, 3, suit[0], suit[1])
         pyxel.rectb(178, 2, 76, 12, 5)
-        draw_item(p.weapon, 181, 4, self.gt)
-        txt(193, 3, L(*WEAPONS[p.weapon]["name"]), 7)
+        eff = eff_weapon(p)
+        draw_item(eff, 181, 4, self.gt)
+        txt(193, 3, L(*WEAPONS[eff]["name"]), 7)
+        if p.alt:
+            txt(246, 3, L("B", "B"), 10)   # ブラスター切替中
 
     def draw_escape(self):
         if self.escape_t is None:
